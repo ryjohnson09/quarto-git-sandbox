@@ -941,13 +941,25 @@
 
         case 'diff': {
           var st3 = await statusModel();
-          if (!st3.modified.length && !st3.untracked.length) return { out: '', ok: true };
+          if (!st3.modified.length) return { out: '', ok: true };
+          var stagedOids = {};
+          await gitlib.walk(opts({
+            trees: [gitlib.STAGE()],
+            map: async function (filepath, entries) {
+              var entry = entries[0];
+              if (entry && (await entry.type()) === 'blob') {
+                stagedOids[filepath] = await entry.oid();
+              }
+            }
+          }));
           var chunks = [];
           for (var d = 0; d < st3.modified.length; d++) {
             var file = st3.modified[d];
-            var headOid = await gitlib.resolveRef(opts({ ref: 'HEAD' }));
-            var blob = await gitlib.readBlob(opts({ oid: headOid, filepath: file }));
-            var oldTxt = new TextDecoder().decode(blob.blob);
+            var oldTxt = '';
+            if (stagedOids[file]) {
+              var blob = await gitlib.readBlob(opts({ oid: stagedOids[file] }));
+              oldTxt = new TextDecoder().decode(blob.blob);
+            }
             var newTxt = await fs.promises.readFile(dir + '/' + file, 'utf8');
             chunks.push('{w}diff --git a/' + file + ' b/' + file + '{/}');
             chunks.push(simpleDiff(oldTxt, newTxt));
